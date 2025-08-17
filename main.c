@@ -1,6 +1,10 @@
 //Where is the led connected?
 //Port: A 
 //Pin: 5
+//
+//Where is USART2 connected to ST-Link?
+//PA2 (TX) and PA3 (RX), PA4 (CK), 
+//they use AF07
 
 #include <stdint.h>
 #define MCU_INIT_SPEED      (16000000) // Controller nitial processor clock speed is 16MHz
@@ -18,14 +22,15 @@
 #define OD_R_OFFSET         (0x14UL)
 /*#define GPIOA_OD_R           (*(volatile uint32_t *) (GPIOA_BASE + OD_R_OFFSET))*/
 #define GPIOAEN             (1U<<0) // 0b 0000 0000 0000 0000 0000 0000 0000 0001
-#define PIN5                (1U<<5)
-#define LED_PIN             (PIN5)
+/*#define PIN5                (1U<<5)*/
+#define PIN(x)              (1U<<x)
+#define LED_PIN             (PIN(5))
 #define SYSTICK_BASE        (0xE000E010)
 
 static volatile uint32_t s_ticks; // volatile is important!!
 
 struct gpio{
-    volatile uint32_t MODER, OTYPER, OSPEEDR, PUPDR, IDR, ODR, BSRR, LCKR, AFRH, AFRL; 
+    volatile uint32_t MODER, OTYPER, OSPEEDR, PUPDR, IDR, ODR, BSRR, LCKR, AFR[2]; 
 };
 
 #define GPIOA ((struct gpio *) GPIOA_BASE)
@@ -44,6 +49,14 @@ struct systick {
 };
 
 #define SYSTICK ((struct systick *) SYSTICK_BASE)
+
+struct uart {
+  volatile uint32_t SR, DR, BRR, CR1, CR2, CR3, GTPR;
+};
+
+#define UART1 ((struct uart *) 0x40011000)  // Up to 100MHz
+#define UART2 ((struct uart *) 0x40004400)  // Up to 50MHz
+#define UART6 ((struct uart *) 0x40014000)  // Up to 100MHz
 
 enum {GPIO_MODE_INPUT, GPIO_MODE_OUTPUT, GPIO_MODE_AF, GPIO_MODE_ANALOG};
 
@@ -76,6 +89,12 @@ uint8_t timer_expired(uint32_t *t, uint32_t prd, uint32_t now) {
     if (*t > now) return 0;                         // Not expired yet, return
     *t = (now - *t) > prd ? now + prd : *t + prd;   // Next expiration time
     return 1;                                       // Expired, return true
+}
+
+static inline void gpio_set_af(uint16_t pin, uint8_t af_num, struct gpio * gpio) {
+    int n = PIN(pin);                      // Pin number
+    gpio->AFR[n >> 3] &= ~(15UL << ((n & 7) * 4));
+    gpio->AFR[n >> 3] |= ((uint32_t) af_num) << ((n & 7) * 4);
 }
 
 //TODO: the github tutorial has great use of structures and macros,but uses magic numbers, try to combine these two, before going to the systick part
